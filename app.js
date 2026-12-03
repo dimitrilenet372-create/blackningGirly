@@ -312,6 +312,27 @@ function countSecretTap() {
   if (taps >= SECRET_TAPS) { taps = 0; openSurpriseEditor(); }
 }
 
+/* ---------- Notif mystère ---------- */
+function showMysteryNotif() {
+  const s = state.surprise;
+  if (!s || seenSurprise() === s.id || document.querySelector('.notif')) return;
+  const n = document.createElement('button');
+  n.className = 'notif';
+  n.setAttribute('aria-live', 'polite');
+  n.innerHTML = `<span class="notif-icon"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="16" fill="#1d0f19"/><path d="M30.5 35 L33 5 L35.5 35 Z" fill="#f3dcc2" transform="rotate(-24 32 34)"/><path d="M28.5 35 L31 5 L33.5 35 Z" fill="#f3dcc2" transform="rotate(24 32 34)"/><path d="M32 34 L24 42 M32 34 L40 42" stroke="#f2a7c3" stroke-width="4.5" stroke-linecap="round"/><circle cx="20" cy="47" r="7" stroke="#f2a7c3" stroke-width="4.5" fill="none"/><circle cx="44" cy="47" r="7" stroke="#f2a7c3" stroke-width="4.5" fill="none"/><circle cx="32" cy="34" r="3.4" fill="#fff"/></svg></span>
+    <span class="notif-body">
+      <span class="notif-top"><b>Mon planning</b><small>maintenant</small></span>
+      <b class="notif-title">🔓 Fonctionnalité mystère débloquée</b>
+      <span class="notif-text">Quelqu'un s'est glissé dans ton planning… Touche pour découvrir.</span>
+    </span>`;
+  document.body.appendChild(n);
+  requestAnimationFrame(() => n.classList.add('is-in'));
+  try { navigator.vibrate && navigator.vibrate([60, 40, 60]); } catch (e) {}
+  const hide = () => { n.classList.remove('is-in'); setTimeout(() => n.remove(), 400); };
+  n.addEventListener('click', () => { hide(); openSurprise(); });
+  setTimeout(hide, 7000);
+}
+
 /* ---------- Save ---------- */
 function setStatus(t) { statusText = t; const el = $('.status'); if (el) el.textContent = t; }
 function save() {
@@ -359,3 +380,4 @@ document.addEventListener('gesturestart', e => e.preventDefault(), { passive: fa
 
 /* ---------- Start ---------- */
 render();
+setTimeout(showMysteryNotif, 700);
