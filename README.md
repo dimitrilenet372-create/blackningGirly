@@ -29,6 +29,7 @@ Icône calendrier en haut à droite pour sauter à une date. Un bouton « Aujour
 | `style.css` | Tout le style (thème sombre, rose poudré) |
 | `app.js` | La logique : affichage, rendez-vous, calculs, synchro |
 | `firebase.js` | Firebase : init, connexion anonyme, lecture en temps réel, écritures, migration |
+| `og-image.jpg` | L'image d'aperçu quand on partage le lien |
 | `favicon.svg` | L'icône de l'onglet (ciseaux roses) |
 | `data.js` | Données de départ, importées une seule fois dans Firebase |
 
