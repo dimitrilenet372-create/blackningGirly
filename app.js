@@ -276,14 +276,17 @@ function openSurpriseEditor() {
   const form = openSheet(`
     <p class="eyebrow">Panneau secret 🤫</p>
     <h2>${state.surprise ? 'Modifier la surprise' : 'Glisser un RDV mystère'}</h2>
-    <label>Nom affiché<input name="titre" value="${esc(s.titre)}" autocomplete="off"></label>
+    <div class="grid2">
+      <label>Nom affiché<input name="titre" value="${esc(s.titre)}" autocomplete="off"></label>
+      <label>« Prix »<input name="prix" value="${esc(s.prix)}" autocomplete="off"></label>
+    </div>
     <label>Date<input type="date" name="date" value="${esc(s.date)}" required></label>
     <div class="grid2">
       <label>Début<input type="time" name="debut" value="${esc(s.debut)}"></label>
       <label>Fin<input type="time" name="fin" value="${esc(s.fin)}"></label>
     </div>
-    <label>« Prix »<input name="prix" value="${esc(s.prix)}" autocomplete="off"></label>
-    <label>Ton message<textarea name="message" rows="4" autofocus>${esc(s.message)}</textarea></label>
+    <label>Ton message<textarea name="message" rows="2">${esc(s.message)}</textarea></label>
+    <p class="hint">Sur cette version, la surprise reste sur cet appareil. Pour l\'envoyer, mets-la dans <code>surprise</code> de data.js.</p>
     <p class="hint">Sur cette version, la surprise reste sur cet appareil. Pour l'envoyer, mets-la dans <code>surprise</code> de data.js.</p>
     <div class="actions">
       ${state.surprise ? '<button type="button" class="btn ghost danger" id="del">Retirer</button>' : ''}
@@ -340,6 +343,18 @@ document.addEventListener('click', e => {
   else if (b.dataset.id) { const r = state.rdv.find(x => x.id === b.dataset.id); if (r) openRdv(r); }
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); });
+
+/* ---------- Pas de zoom au double tap (iOS) ---------- */
+let lastTouchEnd = 0;
+document.addEventListener('touchend', e => {
+  const title = e.target.closest('.month h1');
+  if (title) { e.preventDefault(); countSecretTap(); return; }      // le titre compte les tapes sans zoomer
+  const now = Date.now();
+  if (now - lastTouchEnd < 350 && !e.target.closest('input, textarea')) e.preventDefault();
+  lastTouchEnd = now;
+}, { passive: false });
+document.addEventListener('dblclick', e => e.preventDefault(), { passive: false });
+document.addEventListener('gesturestart', e => e.preventDefault(), { passive: false });
 
 /* ---------- Start ---------- */
 render();

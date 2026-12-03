@@ -20,7 +20,7 @@
     radial-gradient(circle, rgba(243,220,194,.6) 0 .8px, transparent 1.5px) 5px 6px / 17px 17px,
     radial-gradient(circle, rgba(242,167,195,.55) 0 1.2px, transparent 2px) 2px 9px / 26px 26px;
 }
-* { box-sizing: border-box; min-width: 0; }
+* { box-sizing: border-box; min-width: 0; touch-action: manipulation; }
 body {
   margin: 0; min-height: 100vh; overflow-x: clip;
   background: radial-gradient(120% 60% at 50% -10%, #241520, transparent 60%) fixed, var(--bg);
@@ -154,7 +154,8 @@ ul { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; }
   animation: up .2s ease-out;
 }
 @media (min-width: 600px) { #overlay { align-items: center; } .sheet { border-radius: 24px; } }
-.sheet h2 { margin: 0; font-size: 22px; font-weight: 700; line-height: 1.2; letter-spacing: -.01em; text-transform: capitalize; }
+.sheet h2 { margin: 0; font-size: 22px; font-weight: 700; line-height: 1.2; letter-spacing: -.01em; }
+.sheet h2::first-letter { text-transform: uppercase; }
 label { display: grid; gap: 6px; font-size: 13px; color: var(--muted); }
 textarea { width: 100%; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: inherit; font-size: 16px; resize: vertical; }
 textarea:focus { border-color: var(--rose); outline: none; }
@@ -179,12 +180,14 @@ input::-webkit-date-and-time-value { text-align: left; }
 @keyframes up { from { transform: translateY(30px); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .sheet, .banner, .rdv.mystery { animation: none; } .rdv.mystery::after { display: none; } .sparks { display: none; } }
 @media (max-width: 600px) {
-  .sheet { gap: 10px; padding: 18px 16px calc(16px + env(safe-area-inset-bottom)); }
-  .sheet h2 { font-size: 20px; }
-  .sheet input { height: 44px; }
-  .sheet textarea { min-height: 84px; }
+  .sheet { gap: 8px; padding: 16px 16px calc(14px + env(safe-area-inset-bottom)); }
+  .sheet h2 { font-size: 18px; }
+  .sheet label { gap: 3px; font-size: 12px; }
+  .sheet input { height: 40px; min-height: 40px; padding: 0 10px; border-radius: 10px; }
+  .sheet textarea { min-height: 60px; padding: 8px 10px; border-radius: 10px; }
+  .sheet .actions { margin-top: 2px; }
   .sheet .hint { font-size: 12px; }
-  .sheet .btn { height: 44px; padding: 0 16px; }
+  .sheet .btn { height: 42px; padding: 0 16px; }
   .note { font-size: 16px; }
 }
 @media (max-width: 380px) { .bar { grid-template-columns: 40px minmax(0, 1fr) 72px; } .rdv { grid-template-columns: 76px minmax(0, 1fr) auto; } .time i { display: none; } }
