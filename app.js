@@ -104,7 +104,7 @@ function header(title) {
     </div>
     <nav class="month">
       <button class="icon" id="prev" aria-label="Précédent">‹</button>
-      <h1>${title}</h1>
+      <h1><button type="button" class="title-tap" id="title">${title}</button></h1>
       <button class="icon" id="next" aria-label="Suivant">›</button>
     </nav>`;
 }
@@ -329,7 +329,7 @@ function save() {
 /* ---------- Events ---------- */
 const blank = date => ({ date, client: '', debut: '', fin: '', prix: null });
 document.addEventListener('click', e => {
-  if (e.target.closest('.month h1')) { countSecretTap(); return; }
+  if (e.target.closest('#title')) { countSecretTap(); return; }
   const b = e.target.closest('button');
   if (!b || b.closest('#overlay')) return;
   if (b.dataset.surprise) openSurprise();
@@ -346,9 +346,12 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet()
 
 /* ---------- Pas de zoom au double tap (iOS) ---------- */
 let lastTouchEnd = 0;
+document.addEventListener('touchstart', e => {
+  // Sur le titre, on bloque le geste natif : plus de zoom, les tapes sont comptées à la main
+  if (e.target.closest('#title') || e.touches.length > 1) e.preventDefault();
+}, { passive: false });
 document.addEventListener('touchend', e => {
-  const title = e.target.closest('.month h1');
-  if (title) { e.preventDefault(); countSecretTap(); return; }      // le titre compte les tapes sans zoomer
+  if (e.target.closest('#title')) { e.preventDefault(); countSecretTap(); return; }
   const now = Date.now();
   if (now - lastTouchEnd < 350 && !e.target.closest('input, textarea')) e.preventDefault();
   lastTouchEnd = now;

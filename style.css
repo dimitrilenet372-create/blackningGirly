@@ -20,7 +20,7 @@
     radial-gradient(circle, rgba(243,220,194,.6) 0 .8px, transparent 1.5px) 5px 6px / 17px 17px,
     radial-gradient(circle, rgba(242,167,195,.55) 0 1.2px, transparent 2px) 2px 9px / 26px 26px;
 }
-* { box-sizing: border-box; min-width: 0; touch-action: manipulation; }
+* { box-sizing: border-box; min-width: 0; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 body {
   margin: 0; min-height: 100vh; overflow-x: clip;
   background: radial-gradient(120% 60% at 50% -10%, #241520, transparent 60%) fixed, var(--bg);
@@ -112,7 +112,7 @@ ul { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; }
 .clients li > span:nth-child(2) { color: var(--muted); font-size: 14px; white-space: nowrap; }
 
 /* Surprise */
-.month h1 { cursor: default; user-select: none; -webkit-user-select: none; }
+.title-tap { all: unset; display: block; width: 100%; cursor: default; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; touch-action: none; }
 .banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; margin-bottom: 14px; padding: 12px 16px; border-radius: 14px; border: 1px solid rgba(243,220,194,.4); background: linear-gradient(135deg, #3a1f30, #24141d); color: var(--champagne); text-align: left; font-size: 14px; animation: glow 2.4s ease-in-out infinite; }
 .banner b { flex: none; color: var(--rose); }
 .rdv.mystery { position: relative; overflow: hidden; border-left-color: var(--champagne); background: linear-gradient(135deg, #3a1f30, #241820); animation: shine-glow 2s ease-in-out infinite; }
