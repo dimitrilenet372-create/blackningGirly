@@ -1,9 +1,6 @@
 // Données de départ du planning.
-// "surprise" : RDV mystère à afficher, ex. { "id": "s1", "date": "2026-12-05", "debut": "18:00", "fin": "18:30", "titre": "Dimitri", "prix": "1 café ☕", "message": "Merci !" }
-//   (change "id" à chaque nouvelle surprise pour qu'elle réapparaisse)
-// Une fois l'app ouverte, les modifications sont enregistrées dans le navigateur (localStorage).
+// Importées une seule fois dans Firebase à la première connexion (s'il n'y a pas de données locales).
 window.SEED_DATA = {
-  "surprise": null,
   "v": 1,
   "ca": {
     "2026-11-03": 260,

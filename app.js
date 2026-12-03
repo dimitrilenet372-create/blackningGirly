@@ -1,7 +1,7 @@
-'use strict';
+import * as cloud from './firebase.js';
 
 /* ---------- Config ---------- */
-const STORE_KEY = 'planning-coiffure';
+const LEGACY_KEY = 'planning-coiffure';             // ancien stockage local (avant Firebase)
 const MONTHS = ['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'];
 const MONTHS_SHORT = ['janv.','févr.','mars','avr.','mai','juin','juil.','août','sept.','oct.','nov.','déc.'];
 const WEEKDAYS = ['dim.','lun.','mar.','mer.','jeu.','ven.','sam.'];
@@ -29,13 +29,10 @@ const newId = () => 'r' + Date.now().toString(36) + Math.random().toString(36).s
 /* ---------- State ---------- */
 const now = new Date();
 const today = dateKey(now.getFullYear(), now.getMonth(), now.getDate());
-let state = window.SEED_DATA || { v: 0, ca: {}, rdv: [] };
-const publishedSurprise = state.surprise || null;   // le RDV mystère vient toujours de data.js
-try {
-  const local = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
-  if (local && local.v > state.v) state = local;
-} catch (e) {}
-state.surprise = publishedSurprise;
+let state = { rdv: [], ca: {}, surprise: null };    // rempli en temps réel par Firebase
+let user = null;          // personne connectée
+let ready = false;        // premières données reçues
+let stopSync = null;      // arrête l'écoute Firebase
 const seenSurprise = () => { try { return localStorage.getItem(SEEN_KEY); } catch (e) { return null; } };
 const markSurpriseSeen = () => { try { if (state.surprise) localStorage.setItem(SEEN_KEY, state.surprise.id); } catch (e) {} };
 const view = { mode: 'month', y: now.getFullYear(), m: now.getMonth() };
@@ -178,10 +175,35 @@ function surpriseBanner() {
   return `<button class="banner" data-surprise="1"><span>✨ Un rendez-vous mystère s'est glissé dans ton planning</span><b>Voir</b></button>`;
 }
 
+function renderLogin(error = '') {
+  $('#root').innerHTML = `<main class="login">
+    <form class="login-card" id="login" novalidate>
+      <img src="favicon.svg" alt="" class="login-logo">
+      <h1>Mon planning</h1>
+      <p class="login-sub">Connecte-toi pour retrouver tes rendez-vous.</p>
+      <label>E-mail<input type="email" name="email" autocomplete="username" required></label>
+      <label>Mot de passe<input type="password" name="password" autocomplete="current-password" required></label>
+      <label class="check"><input type="checkbox" name="remember" checked><span>Rester connectée</span></label>
+      <p class="login-error" role="alert">${esc(error)}</p>
+      <button class="btn primary" id="login-btn">Se connecter</button>
+      <button type="button" class="link" id="forgot">Mot de passe oublié ?</button>
+    </form>
+  </main>`;
+  $('#login').addEventListener('submit', onLogin);
+  $('#forgot').addEventListener('click', onForgot);
+}
+
+function renderLoading() {
+  $('#root').innerHTML = `<main class="login"><p class="loading">Chargement du planning…</p></main>`;
+}
+
 function render() {
-  $('#root').innerHTML = `<main class="wrap">${surpriseBanner()}${view.mode === 'year' ? renderYear() : renderMonth()}</main>
-  ${view.mode === 'month' ? '<button class="fab" id="fab">+ Rendez-vous</button>' : ''}
-  <div id="overlay" hidden></div>`;
+  if (!user) return renderLogin();
+  if (!ready) return renderLoading();
+  $('#root').innerHTML = `<main class="wrap">${surpriseBanner()}${view.mode === 'year' ? renderYear() : renderMonth()}
+    <footer class="foot"><span>${esc(user.email)}</span><button type="button" id="logout">Se déconnecter</button></footer>
+  </main>
+  ${view.mode === 'month' ? '<button class="fab" id="fab">+ Rendez-vous</button>' : ''}`;
 }
 
 /* ---------- Sheets (modals) ---------- */
@@ -191,7 +213,7 @@ function openSheet(html, onSubmit) {
   ov.hidden = false;
   const form = $('#sheet');
   form.addEventListener('submit', e => { e.preventDefault(); onSubmit(form); });
-  ov.addEventListener('click', e => { if (e.target === ov || e.target.hasAttribute('data-close')) closeSheet(); });
+  ov.onclick = e => { if (e.target === ov || e.target.hasAttribute('data-close')) closeSheet(); };
   const focus = form.querySelector('[autofocus]');
   if (focus) setTimeout(() => focus.focus(), 50);
   return form;
@@ -218,8 +240,8 @@ function openRdv(r) {
     const d = Object.fromEntries(new FormData(f));
     if (!d.date) { f.elements.date.focus(); return; }
     const item = { id: r.id || newId(), date: d.date, client: d.client.trim(), debut: d.debut, fin: d.fin, prix: d.prix === '' ? null : +d.prix };
-    state.rdv = editing ? state.rdv.map(x => x.id === r.id ? item : x) : [...state.rdv, item];
-    closeSheet(); save();
+    closeSheet();
+    write(cloud.saveRdv(user.uid, item));
   });
   const { debut, fin, prix } = form.elements;
   debut.addEventListener('change', () => {
@@ -228,7 +250,7 @@ function openRdv(r) {
   form.querySelectorAll('.chip').forEach(c => c.addEventListener('click', () => { prix.value = c.dataset.p; }));
   const del = form.querySelector('#del');
   if (del) del.addEventListener('click', () => {
-    if (del.dataset.armed) { state.rdv = state.rdv.filter(x => x.id !== r.id); closeSheet(); save(); }
+    if (del.dataset.armed) { closeSheet(); write(cloud.deleteRdv(user.uid, r.id)); }
     else { del.dataset.armed = '1'; del.textContent = 'Confirmer ?'; }
   });
 }
@@ -240,8 +262,9 @@ function openDayTotal(k) {
     <label>C.A du jour (€)<input type="number" name="ca" inputmode="decimal" step="0.5" min="0" value="${k in state.ca ? state.ca[k] : ''}" autofocus></label>
     <p class="hint">Laisse vide pour le calculer à partir des rendez-vous.</p>
     <div class="actions"><button type="button" class="btn ghost" data-close>Annuler</button><button class="btn primary">Enregistrer</button></div>`, f => {
-    if (f.elements.ca.value === '') delete state.ca[k]; else state.ca[k] = +f.elements.ca.value;
-    closeSheet(); save();
+    const v = f.elements.ca.value;
+    closeSheet();
+    write(cloud.setDayTotal(user.uid, k, v === '' ? null : +v));
   });
 }
 
@@ -293,13 +316,14 @@ function openSurpriseEditor() {
     </div>`, f => {
     const d = Object.fromEntries(new FormData(f));
     if (!d.date) { f.elements.date.focus(); return; }
-    state.surprise = { id: newId(), date: d.date, debut: d.debut, fin: d.fin, titre: d.titre.trim(), prix: d.prix.trim(), message: d.message.trim() };
-    markSurpriseSeen();            // toi, tu ne vois pas la bannière
-    closeSheet(); save();
+    const surprise = { id: newId(), date: d.date, debut: d.debut, fin: d.fin, titre: d.titre.trim(), prix: d.prix.trim(), message: d.message.trim() };
+    try { localStorage.setItem(SEEN_KEY, surprise.id); } catch (e) {}   // toi, tu ne vois pas la bannière
+    closeSheet();
+    write(cloud.setSurprise(user.uid, surprise));
   });
   const del = form.querySelector('#del');
   if (del) del.addEventListener('click', () => {
-    if (del.dataset.armed) { state.surprise = null; closeSheet(); save(); }
+    if (del.dataset.armed) { closeSheet(); write(cloud.setSurprise(user.uid, null)); }
     else { del.dataset.armed = '1'; del.textContent = 'Confirmer ?'; }
   });
 }
@@ -333,16 +357,97 @@ function showMysteryNotif() {
   setTimeout(hide, 7000);
 }
 
-/* ---------- Save ---------- */
+/* ---------- Synchro Firebase ---------- */
 function setStatus(t) { statusText = t; const el = $('.status'); if (el) el.textContent = t; }
-function save() {
-  state.v = Date.now();
-  try {
-    localStorage.setItem(STORE_KEY, JSON.stringify(state));
-    render(); setStatus('Enregistré');
-  } catch (e) {
-    render(); setStatus("Impossible d'enregistrer sur cet appareil");
+
+// Une écriture : l'affichage suit tout seul via onSnapshot, on ne signale que les erreurs.
+function write(promise) {
+  promise.catch(err => { console.error(err); setStatus("Erreur d'enregistrement — réessaie"); });
+}
+
+let lastNotified = null;
+function onData(data) {
+  state = { rdv: data.rdv, ca: data.ca, surprise: data.surprise };
+  ready = data.ready;
+  statusText = data.pending ? (data.offline ? 'Hors ligne — synchro au retour du réseau' : 'Synchronisation…') : '';
+  if (sheetOpen()) { setStatus(statusText); refreshBehindSheet(); } else render();
+  // Nouvelle surprise reçue (au chargement ou en direct) → notif mystère
+  if (ready && state.surprise && state.surprise.id !== lastNotified) {
+    lastNotified = state.surprise.id;
+    setTimeout(showMysteryNotif, 500);
   }
+}
+
+// Ne pas fermer une fenêtre ouverte quand les données changent : on met juste à jour derrière.
+const sheetOpen = () => !$('#overlay').hidden;
+function refreshBehindSheet() {
+  const y = scrollY; render(); scrollTo(0, y);
+}
+
+function readLegacyData() {
+  try {
+    const local = JSON.parse(localStorage.getItem(LEGACY_KEY) || 'null');
+    if (local && (local.rdv?.length || Object.keys(local.ca || {}).length)) return { data: local, name: 'localStorage' };
+  } catch (e) {}
+  if (window.SEED_DATA) return { data: window.SEED_DATA, name: 'data.js' };
+  return { data: null, name: 'vide' };
+}
+
+async function startSync(u) {
+  user = u; ready = false; render();
+  stopSync = cloud.subscribeData(u.uid, onData, err => {
+    console.error(err);
+    setStatus('Accès refusé aux données — vérifie le compte');
+  });
+  try {
+    const { data, name } = readLegacyData();
+    const imported = await cloud.migrateOnce(u.uid, data, name);
+    if (imported && name === 'localStorage') localStorage.setItem(LEGACY_KEY + '-sauvegarde', localStorage.getItem(LEGACY_KEY));
+    if (imported && name === 'localStorage') localStorage.removeItem(LEGACY_KEY);
+  } catch (e) {
+    console.warn('Migration reportée (hors ligne ?)', e);
+  }
+}
+
+function stopSyncing() {
+  if (stopSync) stopSync();
+  stopSync = null; user = null; ready = false;
+  state = { rdv: [], ca: {}, surprise: null };
+  closeSheet(); render();
+}
+
+/* ---------- Connexion ---------- */
+const AUTH_ERRORS = {
+  'auth/invalid-email': "L'e-mail n'est pas valide.",
+  'auth/invalid-credential': 'E-mail ou mot de passe incorrect.',
+  'auth/wrong-password': 'E-mail ou mot de passe incorrect.',
+  'auth/user-not-found': 'E-mail ou mot de passe incorrect.',
+  'auth/user-disabled': 'Ce compte est désactivé.',
+  'auth/too-many-requests': 'Trop d\'essais. Réessaie dans quelques minutes.',
+  'auth/network-request-failed': 'Pas de connexion internet.',
+};
+const authMessage = err => AUTH_ERRORS[err?.code] || 'Connexion impossible. Réessaie.';
+
+async function onLogin(e) {
+  e.preventDefault();
+  const f = e.target, { email, password, remember } = f.elements;
+  const btn = $('#login-btn');
+  if (!email.value || !password.value) { $('.login-error').textContent = 'Remplis l\'e-mail et le mot de passe.'; return; }
+  btn.disabled = true; btn.textContent = 'Connexion…';
+  try {
+    await cloud.login(email.value, password.value, remember.checked);
+  } catch (err) {
+    btn.disabled = false; btn.textContent = 'Se connecter';
+    $('.login-error').textContent = authMessage(err);
+  }
+}
+
+async function onForgot() {
+  const email = $('#login').elements.email.value;
+  const msg = $('.login-error');
+  if (!email) { msg.textContent = 'Écris ton e-mail, puis touche « Mot de passe oublié ».'; return; }
+  try { await cloud.resetPassword(email); msg.textContent = 'E-mail de réinitialisation envoyé 💌'; }
+  catch (err) { msg.textContent = authMessage(err); }
 }
 
 /* ---------- Events ---------- */
@@ -350,7 +455,8 @@ const blank = date => ({ date, client: '', debut: '', fin: '', prix: null });
 document.addEventListener('click', e => {
   if (e.target.closest('#title')) { countSecretTap(); return; }
   const b = e.target.closest('button');
-  if (!b || b.closest('#overlay')) return;
+  if (!b || b.closest('#overlay') || b.closest('#login')) return;
+  if (b.id === 'logout') { cloud.logout(); return; }
   if (b.dataset.surprise) openSurprise();
   else if (b.dataset.mode) { view.mode = b.dataset.mode; render(); }
   else if (b.dataset.month) { view.mode = 'month'; view.m = +b.dataset.month; render(); scrollTo(0, 0); }
@@ -379,5 +485,8 @@ document.addEventListener('dblclick', e => e.preventDefault(), { passive: false 
 document.addEventListener('gesturestart', e => e.preventDefault(), { passive: false });
 
 /* ---------- Start ---------- */
-render();
-setTimeout(showMysteryNotif, 700);
+renderLoading();
+cloud.watchAuth(u => {
+  if (u && (!user || user.uid !== u.uid)) { if (stopSync) stopSync(); startSync(u); }
+  else if (!u) stopSyncing();
+});
