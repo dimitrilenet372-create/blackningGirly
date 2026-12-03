@@ -66,23 +66,43 @@ function surpriseRow(s) {
     <span class="name">${esc(s.titre) || 'RDV mystère'}</span>
     <span class="price">${esc(s.prix) || '✨'}</span></button></li>`;
 }
-function rdvRow(r) {
+function rdvRow(r, isNext = false) {
   if (r.isSurprise) return surpriseRow(r);
-  return `<li><button class="rdv" data-id="${esc(r.id)}">
+  return `<li><button class="rdv${isNext ? ' is-next' : ''}" data-id="${esc(r.id)}">${isNext ? '<span class="next-tag">À suivre</span>' : ''}
     <span class="time">${esc(r.debut)}${r.fin ? '<i>–' + esc(r.fin) + '</i>' : ''}</span>
     <span class="name">${esc(r.client) || '—'}</span>
     <span class="price">${money(r.prix)}</span></button></li>`;
 }
+// Prochain RDV d'aujourd'hui (celui qui n'est pas encore fini)
+function nextRdvId(list) {
+  const t = new Date(), nowHM = `${pad(t.getHours())}:${pad(t.getMinutes())}`;
+  const next = list.find(r => !r.isSurprise && (r.fin || addMinutes(r.debut, DEFAULT_DURATION) || '99:99') > nowHM);
+  return next ? next.id : null;
+}
+
 function dayCard(k) {
   const d = parseKey(k), total = dayTotal(k), s = state.surprise;
   const list = rdvOf(k).concat(s && s.date === k ? [{ ...s, isSurprise: true }] : [])
     .sort((a, b) => (a.debut || '').localeCompare(b.debut || ''));
-  return `<article class="day${k === today ? ' is-today' : ''}${k < today ? ' is-past' : ''}" id="day-${k}">
+  const past = k < today ? ' is-past' : '';
+
+  // Jour vide : une seule ligne fine pour raccourcir la liste
+  if (!list.length && !total && k !== today) {
+    return `<article class="day is-empty${past}" id="day-${k}">
+      <div class="day-date"><b>${d.getDate()}</b><span>${WEEKDAYS[d.getDay()]}</span></div>
+      <span class="day-none">Aucun RDV</span>
+      <button class="day-total" data-ca="${k}" aria-label="Saisir le C.A du jour">0 €</button>
+      <button class="day-add-mini" data-add="${k}" aria-label="Ajouter un RDV le ${d.getDate()}">+</button>
+    </article>`;
+  }
+
+  const nextId = k === today ? nextRdvId(list) : null;
+  return `<article class="day${k === today ? ' is-today' : ''}${past}" id="day-${k}">
     <header class="day-head">
       <div class="day-date"><b>${d.getDate()}</b><span>${WEEKDAYS[d.getDay()]}</span></div>
       <button class="day-total" data-ca="${k}" aria-label="Modifier le C.A du jour">${money(total || 0)}${k in state.ca ? '<small>saisi</small>' : ''}</button>
     </header>
-    ${list.length ? `<ul>${list.map(rdvRow).join('')}</ul>` : ''}
+    ${list.length ? `<ul>${list.map(r => rdvRow(r, r.id === nextId)).join('')}</ul>` : ''}
     <button class="day-add" data-add="${k}">+ Ajouter</button>
   </article>`;
 }
@@ -494,6 +514,14 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); });
 document.addEventListener('change', e => { if (e.target.id === 'go-date' && e.target.value) goToDate(e.target.value); });
+
+/* ---------- Bouton + qui se cache en descendant ---------- */
+let lastScrollY = 0;
+addEventListener('scroll', () => {
+  const fab = $('#fab');
+  if (fab) fab.classList.toggle('is-hidden', scrollY > lastScrollY && scrollY > 120);
+  lastScrollY = scrollY;
+}, { passive: true });
 
 /* ---------- Pas de zoom au double tap (iOS) ---------- */
 let lastTouchEnd = 0;
