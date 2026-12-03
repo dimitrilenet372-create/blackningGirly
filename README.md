@@ -20,7 +20,7 @@ Chaque RDV mystère dont le « prix » parle de café (« 1 café », « 2 café
 Quand le C.A du mois dépasse celui de tous les mois précédents, un badge « Record battu ! Reine du ciseau » s'affiche, avec une pluie d'étoiles la première fois.
 
 ## 📅 Aller à une date
-« Aujourd'hui » et « Aller au… » sous le nom du mois. À l'ouverture, l'app se place sur aujourd'hui.
+Icône calendrier en haut à droite pour sauter à une date. Un bouton « Aujourd'hui » apparaît en bas quand le jour même n'est pas à l'écran. À l'ouverture, l'app se place sur aujourd'hui.
 
 ## Fichiers
 | Fichier | Rôle |

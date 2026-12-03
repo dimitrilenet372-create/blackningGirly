@@ -115,19 +115,19 @@ function monthStats(y, m) {
 }
 
 function header(title) {
-  return `<div class="tabs" role="tablist">
-      <button role="tab" data-mode="month" aria-selected="${view.mode === 'month'}">Mois</button>
-      <button role="tab" data-mode="year" aria-selected="${view.mode === 'year'}">Année</button>
+  return `<div class="top-row">
+      <span></span>
+      <div class="tabs" role="tablist">
+        <button role="tab" data-mode="month" aria-selected="${view.mode === 'month'}">Mois</button>
+        <button role="tab" data-mode="year" aria-selected="${view.mode === 'year'}">Année</button>
+      </div>
+      <button type="button" class="icon cal" id="go-pick" aria-label="Aller à une date"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg></button>
     </div>
     <nav class="month">
       <button class="icon" id="prev" aria-label="Précédent">‹</button>
       <h1><button type="button" class="title-tap" id="title">${title}</button></h1>
       <button class="icon" id="next" aria-label="Suivant">›</button>
-    </nav>
-    <div class="jump">
-      <button type="button" class="jump-today" id="go-today">Aujourd'hui</button>
-      <label class="jump-date">Aller au…<input type="date" id="go-date" aria-label="Aller à une date"></label>
-    </div>`;
+    </nav>`;
 }
 
 /* ---------- Record du mois (Reine du ciseau) ---------- */
@@ -265,7 +265,19 @@ function render() {
   if (!user || !ready) return renderLoading();
   $('#root').innerHTML = `<main class="wrap">${surpriseBanner()}${view.mode === 'year' ? renderYear() : renderMonth()}
   </main>
-  ${view.mode === 'month' ? '<button class="fab" id="fab">+ Rendez-vous</button>' : ''}`;
+  ${view.mode === 'month' ? '<button class="fab" id="fab">+ Rendez-vous</button>' : ''}
+  <button type="button" class="today-chip" id="go-today" hidden>↺ Aujourd'hui</button>`;
+  requestAnimationFrame(updateTodayChip);
+}
+
+// Le raccourci « Aujourd'hui » n'apparaît que quand aujourd'hui n'est pas à l'écran.
+function updateTodayChip() {
+  const chip = $('#go-today');
+  if (!chip) return;
+  const el = document.getElementById('day-' + today);
+  const r = el && el.getBoundingClientRect();
+  const onScreen = view.mode === 'month' && r && r.bottom > 0 && r.top < innerHeight;
+  chip.hidden = !!onScreen;
 }
 
 /* ---------- Aller à une date ---------- */
@@ -281,6 +293,14 @@ function goToDate(k) {
   el.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' });
   el.classList.add('is-target');
   setTimeout(() => el.classList.remove('is-target'), 1800);
+}
+
+// Ouvre le calendrier natif ; si le navigateur ne sait pas, on affiche le champ date.
+function openDatePicker() {
+  const input = $('#go-date');
+  input.value = dateKey(view.y, view.m, 1);
+  try { input.showPicker(); }
+  catch (e) { input.classList.add('is-visible'); input.focus({ preventScroll: true }); }
 }
 
 /* ---------- Sheets (modals) ---------- */
@@ -502,6 +522,7 @@ document.addEventListener('click', e => {
   if (!b || b.closest('#overlay')) return;
   if (b.id === 'cafe-paid') { write(cloud.addCafes(-1)); return; }
   if (b.id === 'go-today') { goToDate(today); return; }
+  if (b.id === 'go-pick') { openDatePicker(); return; }
   if (b.dataset.surprise) openSurprise();
   else if (b.dataset.mode) { view.mode = b.dataset.mode; render(); }
   else if (b.dataset.month) { view.mode = 'month'; view.m = +b.dataset.month; render(); scrollTo(0, 0); }
@@ -513,7 +534,16 @@ document.addEventListener('click', e => {
   else if (b.dataset.id) { const r = state.rdv.find(x => x.id === b.dataset.id); if (r) openRdv(r); }
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); });
-document.addEventListener('change', e => { if (e.target.id === 'go-date' && e.target.value) goToDate(e.target.value); });
+// Sélecteur de date : il est hors de #root pour ne pas être détruit par un rafraîchissement.
+// Sur iPhone, « change » part à chaque cran de la roue : on attend que le sélecteur se ferme.
+const touchDevice = matchMedia('(pointer: coarse)').matches;
+const dateInput = $('#go-date');
+function applyPickedDate() {
+  dateInput.classList.remove('is-visible');
+  if (dateInput.value) goToDate(dateInput.value);
+}
+dateInput.addEventListener('change', () => { if (!touchDevice || document.activeElement !== dateInput) applyPickedDate(); });
+dateInput.addEventListener('blur', () => { if (touchDevice) applyPickedDate(); });
 
 /* ---------- Bouton + qui se cache en descendant ---------- */
 let lastScrollY = 0;
@@ -521,6 +551,7 @@ addEventListener('scroll', () => {
   const fab = $('#fab');
   if (fab) fab.classList.toggle('is-hidden', scrollY > lastScrollY && scrollY > 120);
   lastScrollY = scrollY;
+  updateTodayChip();
 }, { passive: true });
 
 /* ---------- Pas de zoom au double tap (iOS) ---------- */
