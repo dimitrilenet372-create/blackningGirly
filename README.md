@@ -8,14 +8,21 @@ Petite web app de planning pour un salon de coiffure : rendez-vous par jour, C.A
 - **C.A du jour saisi à la main** (touche le total d'un jour) ou calculé à partir des RDV.
 - **Vue Année** : C.A total, meilleur mois, meilleur jour, panier moyen, graphique par mois, clients fidèles.
 
+## Fichiers
+| Fichier | Rôle |
+| --- | --- |
+| `index.html` | La structure de la page, charge les autres fichiers |
+| `style.css` | Tout le style (thème sombre, rose poudré) |
+| `app.js` | La logique : affichage, rendez-vous, calculs, sauvegarde |
+| `data.js` | Les données de départ (C.A de novembre, RDV de décembre) |
+
 ## Utilisation
-Ouvre `index.html` dans un navigateur. Tout tient dans ce seul fichier (HTML, CSS, JS, données).
-Hors de Claude, les modifications sont enregistrées dans le navigateur (localStorage).
+Ouvre `index.html` dans un navigateur. Les modifications sont enregistrées dans le navigateur (localStorage).
 
 ## Réglages
-En haut du script (`<script id="app">`) :
+En haut de `app.js` :
 - `OPEN_DAYS` — jours d'ouverture (0 = dimanche … 6 = samedi)
 - `CLOSED` — jours fériés fermés (`MM-JJ`)
 - `DEFAULT_DURATION` — durée par défaut d'un RDV en minutes
 
-Les données de départ sont dans `<script type="application/json" id="data">`.
+Pour changer les données de départ, modifie `data.js`.
