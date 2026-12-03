@@ -30,7 +30,7 @@ const newId = () => 'r' + Date.now().toString(36) + Math.random().toString(36).s
 const now = new Date();
 const today = dateKey(now.getFullYear(), now.getMonth(), now.getDate());
 let state = { rdv: [], ca: {}, surprise: null };    // rempli en temps réel par Firebase
-let user = null;          // personne connectée
+let user = null;          // connexion anonyme (invisible)
 let ready = false;        // premières données reçues
 let stopSync = null;      // arrête l'écoute Firebase
 const seenSurprise = () => { try { return localStorage.getItem(SEEN_KEY); } catch (e) { return null; } };
@@ -175,33 +175,13 @@ function surpriseBanner() {
   return `<button class="banner" data-surprise="1"><span>✨ Un rendez-vous mystère s'est glissé dans ton planning</span><b>Voir</b></button>`;
 }
 
-function renderLogin(error = '') {
-  $('#root').innerHTML = `<main class="login">
-    <form class="login-card" id="login" novalidate>
-      <img src="favicon.svg" alt="" class="login-logo">
-      <h1>Mon planning</h1>
-      <p class="login-sub">Connecte-toi pour retrouver tes rendez-vous.</p>
-      <label>E-mail<input type="email" name="email" autocomplete="username" required></label>
-      <label>Mot de passe<input type="password" name="password" autocomplete="current-password" required></label>
-      <label class="check"><input type="checkbox" name="remember" checked><span>Rester connectée</span></label>
-      <p class="login-error" role="alert">${esc(error)}</p>
-      <button class="btn primary" id="login-btn">Se connecter</button>
-      <button type="button" class="link" id="forgot">Mot de passe oublié ?</button>
-    </form>
-  </main>`;
-  $('#login').addEventListener('submit', onLogin);
-  $('#forgot').addEventListener('click', onForgot);
-}
-
-function renderLoading() {
-  $('#root').innerHTML = `<main class="login"><p class="loading">Chargement du planning…</p></main>`;
+function renderLoading(text = 'Chargement du planning…') {
+  $('#root').innerHTML = `<main class="login"><p class="loading">${esc(text)}</p></main>`;
 }
 
 function render() {
-  if (!user) return renderLogin();
-  if (!ready) return renderLoading();
+  if (!user || !ready) return renderLoading();
   $('#root').innerHTML = `<main class="wrap">${surpriseBanner()}${view.mode === 'year' ? renderYear() : renderMonth()}
-    <footer class="foot"><span>${esc(user.email)}</span><button type="button" id="logout">Se déconnecter</button></footer>
   </main>
   ${view.mode === 'month' ? '<button class="fab" id="fab">+ Rendez-vous</button>' : ''}`;
 }
@@ -241,7 +221,7 @@ function openRdv(r) {
     if (!d.date) { f.elements.date.focus(); return; }
     const item = { id: r.id || newId(), date: d.date, client: d.client.trim(), debut: d.debut, fin: d.fin, prix: d.prix === '' ? null : +d.prix };
     closeSheet();
-    write(cloud.saveRdv(user.uid, item));
+    write(cloud.saveRdv(item));
   });
   const { debut, fin, prix } = form.elements;
   debut.addEventListener('change', () => {
@@ -250,7 +230,7 @@ function openRdv(r) {
   form.querySelectorAll('.chip').forEach(c => c.addEventListener('click', () => { prix.value = c.dataset.p; }));
   const del = form.querySelector('#del');
   if (del) del.addEventListener('click', () => {
-    if (del.dataset.armed) { closeSheet(); write(cloud.deleteRdv(user.uid, r.id)); }
+    if (del.dataset.armed) { closeSheet(); write(cloud.deleteRdv(r.id)); }
     else { del.dataset.armed = '1'; del.textContent = 'Confirmer ?'; }
   });
 }
@@ -264,7 +244,7 @@ function openDayTotal(k) {
     <div class="actions"><button type="button" class="btn ghost" data-close>Annuler</button><button class="btn primary">Enregistrer</button></div>`, f => {
     const v = f.elements.ca.value;
     closeSheet();
-    write(cloud.setDayTotal(user.uid, k, v === '' ? null : +v));
+    write(cloud.setDayTotal(k, v === '' ? null : +v));
   });
 }
 
@@ -319,11 +299,11 @@ function openSurpriseEditor() {
     const surprise = { id: newId(), date: d.date, debut: d.debut, fin: d.fin, titre: d.titre.trim(), prix: d.prix.trim(), message: d.message.trim() };
     try { localStorage.setItem(SEEN_KEY, surprise.id); } catch (e) {}   // toi, tu ne vois pas la bannière
     closeSheet();
-    write(cloud.setSurprise(user.uid, surprise));
+    write(cloud.setSurprise(surprise));
   });
   const del = form.querySelector('#del');
   if (del) del.addEventListener('click', () => {
-    if (del.dataset.armed) { closeSheet(); write(cloud.setSurprise(user.uid, null)); }
+    if (del.dataset.armed) { closeSheet(); write(cloud.setSurprise(null)); }
     else { del.dataset.armed = '1'; del.textContent = 'Confirmer ?'; }
   });
 }
@@ -394,60 +374,23 @@ function readLegacyData() {
 }
 
 async function startSync(u) {
-  user = u; ready = false; render();
-  stopSync = cloud.subscribeData(u.uid, onData, err => {
+  user = u;
+  if (stopSync) return;    // déjà en écoute
+  stopSync = cloud.subscribeData(onData, err => {
     console.error(err);
-    setStatus('Accès refusé aux données — vérifie le compte');
+    if (ready) setStatus('Accès refusé aux données');
+    else renderLoading('Impossible de charger le planning. Réessaie plus tard.');
   });
   try {
     const { data, name } = readLegacyData();
-    const imported = await cloud.migrateOnce(u.uid, data, name);
-    if (imported && name === 'localStorage') localStorage.setItem(LEGACY_KEY + '-sauvegarde', localStorage.getItem(LEGACY_KEY));
-    if (imported && name === 'localStorage') localStorage.removeItem(LEGACY_KEY);
+    const source = await cloud.migrateOnce(u.uid, data, name);
+    if (source === 'localStorage') {
+      localStorage.setItem(LEGACY_KEY + '-sauvegarde', localStorage.getItem(LEGACY_KEY));
+      localStorage.removeItem(LEGACY_KEY);
+    }
   } catch (e) {
     console.warn('Migration reportée (hors ligne ?)', e);
   }
-}
-
-function stopSyncing() {
-  if (stopSync) stopSync();
-  stopSync = null; user = null; ready = false;
-  state = { rdv: [], ca: {}, surprise: null };
-  closeSheet(); render();
-}
-
-/* ---------- Connexion ---------- */
-const AUTH_ERRORS = {
-  'auth/invalid-email': "L'e-mail n'est pas valide.",
-  'auth/invalid-credential': 'E-mail ou mot de passe incorrect.',
-  'auth/wrong-password': 'E-mail ou mot de passe incorrect.',
-  'auth/user-not-found': 'E-mail ou mot de passe incorrect.',
-  'auth/user-disabled': 'Ce compte est désactivé.',
-  'auth/too-many-requests': 'Trop d\'essais. Réessaie dans quelques minutes.',
-  'auth/network-request-failed': 'Pas de connexion internet.',
-};
-const authMessage = err => AUTH_ERRORS[err?.code] || 'Connexion impossible. Réessaie.';
-
-async function onLogin(e) {
-  e.preventDefault();
-  const f = e.target, { email, password, remember } = f.elements;
-  const btn = $('#login-btn');
-  if (!email.value || !password.value) { $('.login-error').textContent = 'Remplis l\'e-mail et le mot de passe.'; return; }
-  btn.disabled = true; btn.textContent = 'Connexion…';
-  try {
-    await cloud.login(email.value, password.value, remember.checked);
-  } catch (err) {
-    btn.disabled = false; btn.textContent = 'Se connecter';
-    $('.login-error').textContent = authMessage(err);
-  }
-}
-
-async function onForgot() {
-  const email = $('#login').elements.email.value;
-  const msg = $('.login-error');
-  if (!email) { msg.textContent = 'Écris ton e-mail, puis touche « Mot de passe oublié ».'; return; }
-  try { await cloud.resetPassword(email); msg.textContent = 'E-mail de réinitialisation envoyé 💌'; }
-  catch (err) { msg.textContent = authMessage(err); }
 }
 
 /* ---------- Events ---------- */
@@ -455,8 +398,7 @@ const blank = date => ({ date, client: '', debut: '', fin: '', prix: null });
 document.addEventListener('click', e => {
   if (e.target.closest('#title')) { countSecretTap(); return; }
   const b = e.target.closest('button');
-  if (!b || b.closest('#overlay') || b.closest('#login')) return;
-  if (b.id === 'logout') { cloud.logout(); return; }
+  if (!b || b.closest('#overlay')) return;
   if (b.dataset.surprise) openSurprise();
   else if (b.dataset.mode) { view.mode = b.dataset.mode; render(); }
   else if (b.dataset.month) { view.mode = 'month'; view.m = +b.dataset.month; render(); scrollTo(0, 0); }
@@ -486,7 +428,8 @@ document.addEventListener('gesturestart', e => e.preventDefault(), { passive: fa
 
 /* ---------- Start ---------- */
 renderLoading();
-cloud.watchAuth(u => {
-  if (u && (!user || user.uid !== u.uid)) { if (stopSync) stopSync(); startSync(u); }
-  else if (!u) stopSyncing();
+// Connexion anonyme automatique, puis écoute du planning partagé.
+cloud.connect(startSync, err => {
+  console.error(err);
+  renderLoading('Connexion impossible. Vérifie internet et recharge la page.');
 });

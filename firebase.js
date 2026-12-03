@@ -1,18 +1,15 @@
-// Firebase : connexion + données en temps réel.
-// Toutes les données d'une personne sont rangées sous users/{uid}/…
-//   users/{uid}/rdv/{rdvId}      → { date, client, debut, fin, prix }
-//   users/{uid}/ca/{AAAA-MM-JJ}  → { montant }            (C.A du jour saisi à la main)
-//   users/{uid}/meta/surprise    → { id, date, debut, fin, titre, prix, message }
-//   users/{uid}/meta/migration   → { done, at, source }  (import localStorage déjà fait)
+// Firebase : connexion anonyme invisible + planning PARTAGÉ en temps réel.
+// Tout le monde (avec le lien) lit et écrit le même planning, indépendamment de l'uid :
+//   planning/shared/rdv/{rdvId}      → { date, client, debut, fin, prix }
+//   planning/shared/ca/{AAAA-MM-JJ}  → { montant }            (C.A du jour saisi à la main)
+//   planning/shared/meta/surprise    → { id, date, debut, fin, titre, prix, message }
+//   planning/shared/meta/migration   → { done, at, source }  (import initial déjà fait)
 
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
-import {
-  getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut,
-  setPersistence, browserLocalPersistence, browserSessionPersistence, sendPasswordResetEmail,
-} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
+import { getAuth, onAuthStateChanged, signInAnonymously } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
-  collection, doc, onSnapshot, setDoc, deleteDoc, getDoc, writeBatch, serverTimestamp,
+  collection, doc, onSnapshot, setDoc, deleteDoc, getDoc, getDocs, writeBatch, serverTimestamp,
 } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 const firebaseConfig = {
@@ -33,37 +30,30 @@ const db = initializeFirestore(app, {
   localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
 });
 
-/* ---------- Connexion ---------- */
+/* ---------- Connexion anonyme ---------- */
 
-export function watchAuth(callback) {
-  return onAuthStateChanged(auth, callback);
-}
-
-export async function login(email, password, remember) {
-  await setPersistence(auth, remember ? browserLocalPersistence : browserSessionPersistence);
-  return signInWithEmailAndPassword(auth, email.trim(), password);
-}
-
-export function logout() {
-  return signOut(auth);
-}
-
-export function resetPassword(email) {
-  return sendPasswordResetEmail(auth, email.trim());
+/** Se connecte anonymement (sans écran) et appelle callback(user) dès que c'est fait. */
+export function connect(callback, onError) {
+  const stop = onAuthStateChanged(auth, user => {
+    if (user) callback(user);
+    else signInAnonymously(auth).catch(onError);
+  });
+  return stop;
 }
 
 /* ---------- Lecture en temps réel ---------- */
 
-const userCol = (uid, name) => collection(db, 'users', uid, name);
-const userDoc = (uid, ...path) => doc(db, 'users', uid, ...path);
+const ROOT = ['planning', 'shared'];
+const sharedCol = name => collection(db, ...ROOT, name);
+const sharedDoc = (...path) => doc(db, ...ROOT, ...path);
 
 /**
- * Écoute toutes les données de la personne.
+ * Écoute tout le planning partagé.
  * onChange reçoit { rdv, ca, surprise, ready, offline, pending } à chaque changement,
  * y compris pour les modifications faites sur cet appareil (affichage immédiat).
  * Retourne une fonction pour tout arrêter.
  */
-export function subscribeData(uid, onChange, onError) {
+export function subscribeData(onChange, onError) {
   const data = { rdv: [], ca: {}, surprise: null };
   const loaded = { rdv: false, ca: false, surprise: false };
   const meta = { rdv: {}, ca: {}, surprise: {} };
@@ -80,15 +70,15 @@ export function subscribeData(uid, onChange, onError) {
   };
 
   const stops = [
-    onSnapshot(userCol(uid, 'rdv'), opts, snap => {
+    onSnapshot(sharedCol('rdv'), opts, snap => {
       data.rdv = snap.docs.map(d => ({ id: d.id, ...d.data() }));
       loaded.rdv = true; meta.rdv = snap.metadata; emit();
     }, onError),
-    onSnapshot(userCol(uid, 'ca'), opts, snap => {
+    onSnapshot(sharedCol('ca'), opts, snap => {
       data.ca = Object.fromEntries(snap.docs.map(d => [d.id, d.data().montant]));
       loaded.ca = true; meta.ca = snap.metadata; emit();
     }, onError),
-    onSnapshot(userDoc(uid, 'meta', 'surprise'), opts, snap => {
+    onSnapshot(sharedDoc('meta', 'surprise'), opts, snap => {
       data.surprise = snap.exists() ? snap.data() : null;
       loaded.surprise = true; meta.surprise = snap.metadata; emit();
     }, onError),
@@ -109,42 +99,66 @@ const cleanRdv = r => ({
   updatedAt: serverTimestamp(),
 });
 
-export function saveRdv(uid, rdv) {
-  return setDoc(userDoc(uid, 'rdv', rdv.id), cleanRdv(rdv));
+export function saveRdv(rdv) {
+  return setDoc(sharedDoc('rdv', rdv.id), cleanRdv(rdv));
 }
 
-export function deleteRdv(uid, id) {
-  return deleteDoc(userDoc(uid, 'rdv', id));
+export function deleteRdv(id) {
+  return deleteDoc(sharedDoc('rdv', id));
 }
 
 /** montant = nombre, ou null pour revenir au calcul automatique. */
-export function setDayTotal(uid, date, montant) {
-  const ref = userDoc(uid, 'ca', date);
+export function setDayTotal(date, montant) {
+  const ref = sharedDoc('ca', date);
   return montant == null ? deleteDoc(ref) : setDoc(ref, { montant, updatedAt: serverTimestamp() });
 }
 
 /** surprise = objet, ou null pour la retirer. */
-export function setSurprise(uid, surprise) {
-  const ref = userDoc(uid, 'meta', 'surprise');
+export function setSurprise(surprise) {
+  const ref = sharedDoc('meta', 'surprise');
   return surprise ? setDoc(ref, surprise) : deleteDoc(ref);
 }
 
-/* ---------- Migration (une seule fois par compte) ---------- */
+/* ---------- Migration (une seule fois) ---------- */
+
+/** Lit d'éventuelles anciennes données rangées sous users/{uid}/… (ancienne version). */
+async function readUserData(uid) {
+  try {
+    const [rdv, ca, surprise] = await Promise.all([
+      getDocs(collection(db, 'users', uid, 'rdv')),
+      getDocs(collection(db, 'users', uid, 'ca')),
+      getDoc(doc(db, 'users', uid, 'meta', 'surprise')),
+    ]);
+    if (rdv.empty && ca.empty && !surprise.exists()) return null;
+    return {
+      rdv: rdv.docs.map(d => ({ id: d.id, ...d.data() })),
+      ca: Object.fromEntries(ca.docs.map(d => [d.id, d.data().montant])),
+      surprise: surprise.exists() ? surprise.data() : null,
+    };
+  } catch (e) {
+    return null;   // pas d'accès ou rien à cet endroit
+  }
+}
 
 /**
- * Importe des données locales ({ rdv: [...], ca: {...} }) si ce compte ne l'a jamais fait.
- * Retourne true si un import a eu lieu.
+ * Remplit le planning partagé une seule fois, depuis (dans l'ordre) :
+ * users/{uid}/… s'il y a des données, sinon fallback ({ rdv, ca } du localStorage ou de data.js).
+ * Retourne la source utilisée, ou null si c'était déjà fait.
  */
-export async function migrateOnce(uid, source, sourceName) {
-  const flagRef = userDoc(uid, 'meta', 'migration');
-  const flag = await getDoc(flagRef);
-  if (flag.exists()) return false;
+export async function migrateOnce(uid, fallback, fallbackName) {
+  const flagRef = sharedDoc('meta', 'migration');
+  if ((await getDoc(flagRef)).exists()) return null;
+
+  const fromUser = await readUserData(uid);
+  const source = fromUser || fallback || {};
+  const sourceName = fromUser ? `users/${uid}` : fallbackName;
 
   const ops = [];
-  (source?.rdv || []).forEach(r => r?.id && r?.date && ops.push(b => b.set(userDoc(uid, 'rdv', r.id), cleanRdv(r))));
-  Object.entries(source?.ca || {}).forEach(([date, montant]) => {
-    if (typeof montant === 'number') ops.push(b => b.set(userDoc(uid, 'ca', date), { montant, updatedAt: serverTimestamp() }));
+  (source.rdv || []).forEach(r => r?.id && r?.date && ops.push(b => b.set(sharedDoc('rdv', r.id), cleanRdv(r))));
+  Object.entries(source.ca || {}).forEach(([date, montant]) => {
+    if (typeof montant === 'number') ops.push(b => b.set(sharedDoc('ca', date), { montant, updatedAt: serverTimestamp() }));
   });
+  if (source.surprise) ops.push(b => b.set(sharedDoc('meta', 'surprise'), source.surprise));
 
   // Un lot Firestore accepte 500 écritures : on découpe, le drapeau part dans le dernier.
   for (let i = 0; i < ops.length || i === 0; i += 450) {
@@ -153,5 +167,5 @@ export async function migrateOnce(uid, source, sourceName) {
     if (i + 450 >= ops.length) batch.set(flagRef, { done: true, at: serverTimestamp(), source: sourceName, count: ops.length });
     await batch.commit();
   }
-  return ops.length > 0;
+  return sourceName;
 }
