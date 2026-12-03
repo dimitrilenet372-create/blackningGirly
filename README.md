@@ -14,6 +14,7 @@ Petite web app de planning pour un salon de coiffure : rendez-vous par jour, C.A
 | `index.html` | La structure de la page, charge les autres fichiers |
 | `style.css` | Tout le style (thème sombre, rose poudré) |
 | `app.js` | La logique : affichage, rendez-vous, calculs, sauvegarde |
+| `favicon.svg` | L'icône de l'onglet (ciseaux roses) |
 | `data.js` | Les données de départ (C.A de novembre, RDV de décembre) |
 
 ## Utilisation
