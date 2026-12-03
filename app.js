@@ -286,8 +286,6 @@ function openSurpriseEditor() {
       <label>Fin<input type="time" name="fin" value="${esc(s.fin)}"></label>
     </div>
     <label>Ton message<textarea name="message" rows="2">${esc(s.message)}</textarea></label>
-    <p class="hint">Sur cette version, la surprise reste sur cet appareil. Pour l\'envoyer, mets-la dans <code>surprise</code> de data.js.</p>
-    <p class="hint">Sur cette version, la surprise reste sur cet appareil. Pour l'envoyer, mets-la dans <code>surprise</code> de data.js.</p>
     <div class="actions">
       ${state.surprise ? '<button type="button" class="btn ghost danger" id="del">Retirer</button>' : ''}
       <button type="button" class="btn ghost" data-close>Annuler</button>
