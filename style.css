@@ -151,9 +151,9 @@ ul { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; }
 /* Aller à une date */
 .top-row { position: relative; display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; gap: 8px; margin-bottom: 16px; }
 .top-row .tabs { margin: 0 auto; width: 100%; }
-.icon.cal { display: grid; place-items: center; color: var(--ink); }
-.jump-input { position: fixed; top: 0; left: 50%; width: 1px; height: 1px; min-height: 0; padding: 0; border: 0; opacity: 0; pointer-events: none; }
-.jump-input.is-visible { top: calc(70px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 8; width: 200px; height: 44px; min-height: 44px; padding: 0 12px; border: 1px solid var(--rose); border-radius: 12px; opacity: 1; pointer-events: auto; background: var(--surface); box-shadow: 0 10px 30px rgba(0,0,0,.5); }
+.icon.cal { position: relative; display: grid; place-items: center; color: var(--ink); overflow: hidden; }
+.cal-input { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; padding: 0; border: 0; opacity: .011; cursor: pointer; font-size: 16px; color: transparent; background: transparent; -webkit-appearance: none; appearance: none; }
+.cal-input::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; background: none; }
 .today-chip { position: fixed; left: max(20px, calc(50% - 280px)); bottom: 32px; z-index: 5; height: 40px; padding: 0 16px; border-radius: 999px; border: 1px solid rgba(243,220,194,.35); background: rgba(34,27,35,.92); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); color: var(--champagne); font-size: 14px; font-weight: 700; box-shadow: 0 8px 22px rgba(0,0,0,.4); }
 .today-chip[hidden] { display: none; }
 .day.is-target { border-color: var(--champagne); box-shadow: 0 0 0 3px rgba(243,220,194,.2); transition: box-shadow .3s; }

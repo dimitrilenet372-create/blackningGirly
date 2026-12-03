@@ -121,7 +121,9 @@ function header(title) {
         <button role="tab" data-mode="month" aria-selected="${view.mode === 'month'}">Mois</button>
         <button role="tab" data-mode="year" aria-selected="${view.mode === 'year'}">Année</button>
       </div>
-      <button type="button" class="icon cal" id="go-pick" aria-label="Aller à une date"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg></button>
+      <span class="icon cal" aria-hidden="false"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg>
+        <input type="date" id="go-date" class="cal-input" aria-label="Aller à une date">
+      </span>
     </div>
     <nav class="month">
       <button class="icon" id="prev" aria-label="Précédent">‹</button>
@@ -261,8 +263,14 @@ function renderLoading(text = 'Chargement du planning…') {
   $('#root').innerHTML = `<main class="login"><p class="loading">${esc(text)}</p></main>`;
 }
 
-function render() {
+let renderPending = false;
+function render(force = false) {
   if (!user || !ready) return renderLoading();
+  // Ne pas détruire le calendrier natif pendant qu'il est ouvert (sauf quand on y va exprès)
+  if (!force && isDateInput(document.activeElement)) {
+    if (!renderPending) { renderPending = true; document.activeElement.addEventListener('blur', () => { renderPending = false; render(); }, { once: true }); }
+    return;
+  }
   $('#root').innerHTML = `<main class="wrap">${surpriseBanner()}${view.mode === 'year' ? renderYear() : renderMonth()}
   </main>
   ${view.mode === 'month' ? '<button class="fab" id="fab">+ Rendez-vous</button>' : ''}
@@ -284,7 +292,7 @@ function updateTodayChip() {
 function goToDate(k) {
   const d = parseKey(k);
   view.mode = 'month'; view.y = d.getFullYear(); view.m = d.getMonth();
-  render();
+  render(true);
   // Le jour peut être fermé : on vise le jour affiché le plus proche.
   const days = monthDays(view.y, view.m);
   const target = days.find(x => x >= k) || days[days.length - 1];
@@ -293,14 +301,6 @@ function goToDate(k) {
   el.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' });
   el.classList.add('is-target');
   setTimeout(() => el.classList.remove('is-target'), 1800);
-}
-
-// Ouvre le calendrier natif ; si le navigateur ne sait pas, on affiche le champ date.
-function openDatePicker() {
-  const input = $('#go-date');
-  input.value = dateKey(view.y, view.m, 1);
-  try { input.showPicker(); }
-  catch (e) { input.classList.add('is-visible'); input.focus({ preventScroll: true }); }
 }
 
 /* ---------- Sheets (modals) ---------- */
@@ -522,7 +522,6 @@ document.addEventListener('click', e => {
   if (!b || b.closest('#overlay')) return;
   if (b.id === 'cafe-paid') { write(cloud.addCafes(-1)); return; }
   if (b.id === 'go-today') { goToDate(today); return; }
-  if (b.id === 'go-pick') { openDatePicker(); return; }
   if (b.dataset.surprise) openSurprise();
   else if (b.dataset.mode) { view.mode = b.dataset.mode; render(); }
   else if (b.dataset.month) { view.mode = 'month'; view.m = +b.dataset.month; render(); scrollTo(0, 0); }
@@ -534,16 +533,23 @@ document.addEventListener('click', e => {
   else if (b.dataset.id) { const r = state.rdv.find(x => x.id === b.dataset.id); if (r) openRdv(r); }
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); });
-// Sélecteur de date : il est hors de #root pour ne pas être détruit par un rafraîchissement.
-// Sur iPhone, « change » part à chaque cran de la roue : on attend que le sélecteur se ferme.
-const touchDevice = matchMedia('(pointer: coarse)').matches;
-const dateInput = $('#go-date');
-function applyPickedDate() {
-  dateInput.classList.remove('is-visible');
-  if (dateInput.value) goToDate(dateInput.value);
-}
-dateInput.addEventListener('change', () => { if (!touchDevice || document.activeElement !== dateInput) applyPickedDate(); });
-dateInput.addEventListener('blur', () => { if (touchDevice) applyPickedDate(); });
+// Sélecteur de date : le vrai champ date est posé (invisible) sur l'icône calendrier,
+// donc un tap ouvre directement le calendrier natif du téléphone.
+// On attend un court instant après le choix (la roue de l'iPhone envoie plusieurs « change »),
+// puis on va à la date ; pendant ce temps, aucun rafraîchissement ne ferme le calendrier.
+const isDateInput = el => el && el.id === 'go-date';
+let pickTimer = null;
+document.addEventListener('click', e => {
+  if (!isDateInput(e.target)) return;
+  e.target.value = e.target.value || dateKey(view.y, view.m, 1);
+  try { e.target.showPicker(); } catch (err) {}     // ordinateur : ouvre le calendrier
+});
+document.addEventListener('change', e => {
+  if (!isDateInput(e.target) || !e.target.value) return;
+  const v = e.target.value;
+  clearTimeout(pickTimer);
+  pickTimer = setTimeout(() => { e.target.blur(); goToDate(v); }, 600);
+});
 
 /* ---------- Bouton + qui se cache en descendant ---------- */
 let lastScrollY = 0;
