@@ -3,13 +3,14 @@
 //   planning/shared/rdv/{rdvId}      → { date, client, debut, fin, prix }
 //   planning/shared/ca/{AAAA-MM-JJ}  → { montant }            (C.A du jour saisi à la main)
 //   planning/shared/meta/surprise    → { id, date, debut, fin, titre, prix, message }
+//   planning/shared/meta/cafes       → { du, qui }            (cafés dus, payés en RDV mystère)
 //   planning/shared/meta/migration   → { done, at, source }  (import initial déjà fait)
 
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import { getAuth, onAuthStateChanged, signInAnonymously } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
-  collection, doc, onSnapshot, setDoc, deleteDoc, getDoc, getDocs, writeBatch, serverTimestamp,
+  collection, doc, onSnapshot, setDoc, deleteDoc, getDoc, getDocs, writeBatch, serverTimestamp, increment,
 } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 const firebaseConfig = {
@@ -54,16 +55,16 @@ const sharedDoc = (...path) => doc(db, ...ROOT, ...path);
  * Retourne une fonction pour tout arrêter.
  */
 export function subscribeData(onChange, onError) {
-  const data = { rdv: [], ca: {}, surprise: null };
-  const loaded = { rdv: false, ca: false, surprise: false };
-  const meta = { rdv: {}, ca: {}, surprise: {} };
+  const data = { rdv: [], ca: {}, surprise: null, cafes: { du: 0, qui: '' } };
+  const loaded = { rdv: false, ca: false, surprise: false, cafes: false };
+  const meta = { rdv: {}, ca: {}, surprise: {}, cafes: {} };
   const opts = { includeMetadataChanges: true };
 
   const emit = () => {
     const metas = Object.values(meta);
     onChange({
       ...data,
-      ready: loaded.rdv && loaded.ca && loaded.surprise,
+      ready: Object.values(loaded).every(Boolean),
       offline: metas.some(m => m.fromCache),
       pending: metas.some(m => m.hasPendingWrites),
     });
@@ -81,6 +82,10 @@ export function subscribeData(onChange, onError) {
     onSnapshot(sharedDoc('meta', 'surprise'), opts, snap => {
       data.surprise = snap.exists() ? snap.data() : null;
       loaded.surprise = true; meta.surprise = snap.metadata; emit();
+    }, onError),
+    onSnapshot(sharedDoc('meta', 'cafes'), opts, snap => {
+      data.cafes = { du: 0, qui: '', ...(snap.exists() ? snap.data() : {}) };
+      loaded.cafes = true; meta.cafes = snap.metadata; emit();
     }, onError),
   ];
   return () => stops.forEach(stop => stop());
@@ -117,6 +122,12 @@ export function setDayTotal(date, montant) {
 export function setSurprise(surprise) {
   const ref = sharedDoc('meta', 'surprise');
   return surprise ? setDoc(ref, surprise) : deleteDoc(ref);
+}
+
+/** Ajoute (n > 0) ou rembourse (n < 0) des cafés. qui = celui qui doit. */
+export function addCafes(n, qui) {
+  const ref = sharedDoc('meta', 'cafes');
+  return setDoc(ref, qui ? { du: increment(n), qui } : { du: increment(n) }, { merge: true });
 }
 
 /* ---------- Migration (une seule fois) ---------- */

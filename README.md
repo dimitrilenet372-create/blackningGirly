@@ -13,6 +13,15 @@ Tape 5 fois sur le nom du mois pour ouvrir le panneau secret : un faux RDV avec 
 Il brille dans le planning, une bannière l'annonce, et il ne compte pas dans le C.A.
 La surprise est enregistrée dans le planning partagé et apparaît en direct chez l'autre (notif + bannière). Celui qui l'envoie ne voit pas la notif.
 
+## ☕ Compteur de cafés
+Chaque RDV mystère dont le « prix » parle de café (« 1 café », « 2 cafés »…) s'ajoute à l'ardoise affichée sous le C.A. Le bouton « Payé ✓ » en retire un.
+
+## 👑 Record du mois
+Quand le C.A du mois dépasse celui de tous les mois précédents, un badge « Record battu ! Reine du ciseau » s'affiche, avec une pluie d'étoiles la première fois.
+
+## 📅 Aller à une date
+« Aujourd'hui » et « Aller au… » sous le nom du mois. À l'ouverture, l'app se place sur aujourd'hui.
+
 ## Fichiers
 | Fichier | Rôle |
 | --- | --- |
@@ -34,6 +43,7 @@ L'app utilise des modules JS : elle doit être servie en http(s) (GitHub Pages, 
   - `rdv/{rdvId}` → `{ date, client, debut, fin, prix }`
   - `ca/{AAAA-MM-JJ}` → `{ montant }` (C.A du jour saisi à la main)
   - `meta/surprise` → le RDV mystère
+  - `meta/cafes` → `{ du, qui }` cafés dus
   - `meta/migration` → import initial déjà fait
 - **Migration unique** : si `meta/migration` n'existe pas, import depuis `users/{uid}/…` (ancienne version), sinon le localStorage, sinon `data.js`.
 - Le domaine du site (ex. `dimitrilenet372-create.github.io`) doit figurer dans *Authentication → Paramètres → Domaines autorisés*.

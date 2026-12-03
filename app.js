@@ -29,7 +29,7 @@ const newId = () => 'r' + Date.now().toString(36) + Math.random().toString(36).s
 /* ---------- State ---------- */
 const now = new Date();
 const today = dateKey(now.getFullYear(), now.getMonth(), now.getDate());
-let state = { rdv: [], ca: {}, surprise: null };    // rempli en temps réel par Firebase
+let state = { rdv: [], ca: {}, surprise: null, cafes: { du: 0, qui: '' } };    // rempli en temps réel par Firebase
 let user = null;          // connexion anonyme (invisible)
 let ready = false;        // premières données reçues
 let stopSync = null;      // arrête l'écoute Firebase
@@ -77,7 +77,7 @@ function dayCard(k) {
   const d = parseKey(k), total = dayTotal(k), s = state.surprise;
   const list = rdvOf(k).concat(s && s.date === k ? [{ ...s, isSurprise: true }] : [])
     .sort((a, b) => (a.debut || '').localeCompare(b.debut || ''));
-  return `<article class="day${k === today ? ' is-today' : ''}${k < today ? ' is-past' : ''}">
+  return `<article class="day${k === today ? ' is-today' : ''}${k < today ? ' is-past' : ''}" id="day-${k}">
     <header class="day-head">
       <div class="day-date"><b>${d.getDate()}</b><span>${WEEKDAYS[d.getDay()]}</span></div>
       <button class="day-total" data-ca="${k}" aria-label="Modifier le C.A du jour">${money(total || 0)}${k in state.ca ? '<small>saisi</small>' : ''}</button>
@@ -103,7 +103,67 @@ function header(title) {
       <button class="icon" id="prev" aria-label="Précédent">‹</button>
       <h1><button type="button" class="title-tap" id="title">${title}</button></h1>
       <button class="icon" id="next" aria-label="Suivant">›</button>
-    </nav>`;
+    </nav>
+    <div class="jump">
+      <button type="button" class="jump-today" id="go-today">Aujourd'hui</button>
+      <label class="jump-date">Aller au…<input type="date" id="go-date" aria-label="Aller à une date"></label>
+    </div>`;
+}
+
+/* ---------- Record du mois (Reine du ciseau) ---------- */
+const RECORD_KEY = 'planning-record-vu';
+
+// Vrai si le mois affiché bat le C.A de tous les mois précédents.
+function isRecordMonth(y, m, total) {
+  if (total <= 0) return false;
+  const current = dateKey(y, m, 1).slice(0, 7);
+  const months = new Set([...state.rdv.map(r => r.date.slice(0, 7)), ...Object.keys(state.ca).map(k => k.slice(0, 7))]);
+  const previous = [...months].filter(k => k < current);
+  if (!previous.length) return false;
+  const best = Math.max(...previous.map(k => monthStats(+k.slice(0, 4), +k.slice(5, 7) - 1).total));
+  return total > best;
+}
+
+function recordBadge(y, m, total) {
+  if (!isRecordMonth(y, m, total)) return '';
+  const key = dateKey(y, m, 1).slice(0, 7);
+  let seen = null; try { seen = localStorage.getItem(RECORD_KEY); } catch (e) {}
+  if (seen !== key) {
+    try { localStorage.setItem(RECORD_KEY, key); } catch (e) {}
+    setTimeout(() => { document.body.insertAdjacentHTML('beforeend', sparkles(30).replace('class="sparks"', 'class="sparks crown-rain"')); setTimeout(() => $('.crown-rain')?.remove(), 4500); }, 300);
+  }
+  return `<p class="record">👑 Record battu ! <span>Reine du ciseau</span></p>`;
+}
+
+/* ---------- Compteur de cafés ---------- */
+// « 1 café ☕ », « 2 cafés », « un café » → nombre de cafés ; 0 si le prix ne parle pas de café.
+function cafesIn(prix) {
+  const t = String(prix || '').toLowerCase();
+  if (!t.includes('café') && !t.includes('cafe')) return 0;
+  const n = parseInt(t, 10);
+  return n > 0 ? Math.min(n, 20) : 1;
+}
+
+const CAFE_LINES = [
+  'Ça commence à faire une belle ardoise…',
+  'Le barista du coin te remercie d\'avance.',
+  'Une dette, c\'est sacré.',
+  'À ce rythme, c\'est un abonnement.',
+];
+
+function cafeCard() {
+  const { du, qui } = state.cafes;
+  if (!du || du <= 0) return '';
+  const who = esc(qui || 'Quelqu\'un');
+  const cups = '☕'.repeat(Math.min(du, 8)) + (du > 8 ? '…' : '');
+  return `<section class="cafes">
+    <div class="cafes-text">
+      <b>${who} te doit ${du} café${du > 1 ? 's' : ''}</b>
+      <span>${cups}</span>
+      <small>${CAFE_LINES[du % CAFE_LINES.length]}</small>
+    </div>
+    <button type="button" class="cafes-pay" id="cafe-paid">Payé ✓</button>
+  </section>`;
 }
 
 function summary(label, total, stats) {
@@ -117,7 +177,9 @@ function summary(label, total, stats) {
 function renderMonth() {
   const { y, m } = view, { days, total, worked, count } = monthStats(y, m);
   return header(`${MONTHS[m]} <span>${y}</span>`)
+    + recordBadge(y, m, total)
     + summary("Chiffre d'affaires", total, [['RDV', count], ['Jours', worked], ['Moyenne / jour', worked ? money(Math.round(total / worked)) : '—']])
+    + cafeCard()
     + `<p class="status" role="status">${esc(statusText)}</p>
     <div class="days">${days.map(dayCard).join('')}</div>`;
 }
@@ -184,6 +246,21 @@ function render() {
   $('#root').innerHTML = `<main class="wrap">${surpriseBanner()}${view.mode === 'year' ? renderYear() : renderMonth()}
   </main>
   ${view.mode === 'month' ? '<button class="fab" id="fab">+ Rendez-vous</button>' : ''}`;
+}
+
+/* ---------- Aller à une date ---------- */
+function goToDate(k) {
+  const d = parseKey(k);
+  view.mode = 'month'; view.y = d.getFullYear(); view.m = d.getMonth();
+  render();
+  // Le jour peut être fermé : on vise le jour affiché le plus proche.
+  const days = monthDays(view.y, view.m);
+  const target = days.find(x => x >= k) || days[days.length - 1];
+  const el = target && document.getElementById('day-' + target);
+  if (!el) return;
+  el.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' });
+  el.classList.add('is-target');
+  setTimeout(() => el.classList.remove('is-target'), 1800);
 }
 
 /* ---------- Sheets (modals) ---------- */
@@ -297,6 +374,8 @@ function openSurpriseEditor() {
     const d = Object.fromEntries(new FormData(f));
     if (!d.date) { f.elements.date.focus(); return; }
     const surprise = { id: newId(), date: d.date, debut: d.debut, fin: d.fin, titre: d.titre.trim(), prix: d.prix.trim(), message: d.message.trim() };
+    const cafes = cafesIn(surprise.prix);
+    if (cafes) write(cloud.addCafes(cafes, surprise.titre));   // chaque surprise payée en café s'ajoute à l'ardoise
     try { localStorage.setItem(SEEN_KEY, surprise.id); } catch (e) {}   // toi, tu ne vois pas la bannière
     closeSheet();
     write(cloud.setSurprise(surprise));
@@ -345,12 +424,14 @@ function write(promise) {
   promise.catch(err => { console.error(err); setStatus("Erreur d'enregistrement — réessaie"); });
 }
 
-let lastNotified = null;
+let lastNotified = null, shownOnce = false;
 function onData(data) {
-  state = { rdv: data.rdv, ca: data.ca, surprise: data.surprise };
+  state = { rdv: data.rdv, ca: data.ca, surprise: data.surprise, cafes: data.cafes };
   ready = data.ready;
   statusText = data.pending ? (data.offline ? 'Hors ligne — synchro au retour du réseau' : 'Synchronisation…') : '';
+  const firstShow = ready && !shownOnce;
   if (sheetOpen()) { setStatus(statusText); refreshBehindSheet(); } else render();
+  if (firstShow) { shownOnce = true; setTimeout(() => goToDate(today), 60); }
   // Nouvelle surprise reçue (au chargement ou en direct) → notif mystère
   if (ready && state.surprise && state.surprise.id !== lastNotified) {
     lastNotified = state.surprise.id;
@@ -399,6 +480,8 @@ document.addEventListener('click', e => {
   if (e.target.closest('#title')) { countSecretTap(); return; }
   const b = e.target.closest('button');
   if (!b || b.closest('#overlay')) return;
+  if (b.id === 'cafe-paid') { write(cloud.addCafes(-1)); return; }
+  if (b.id === 'go-today') { goToDate(today); return; }
   if (b.dataset.surprise) openSurprise();
   else if (b.dataset.mode) { view.mode = b.dataset.mode; render(); }
   else if (b.dataset.month) { view.mode = 'month'; view.m = +b.dataset.month; render(); scrollTo(0, 0); }
@@ -410,6 +493,7 @@ document.addEventListener('click', e => {
   else if (b.dataset.id) { const r = state.rdv.find(x => x.id === b.dataset.id); if (r) openRdv(r); }
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); });
+document.addEventListener('change', e => { if (e.target.id === 'go-date' && e.target.value) goToDate(e.target.value); });
 
 /* ---------- Pas de zoom au double tap (iOS) ---------- */
 let lastTouchEnd = 0;
