@@ -8,6 +8,8 @@ const WEEKDAYS = ['dim.','lun.','mar.','mer.','jeu.','ven.','sam.'];
 const CLOSED = ['12-25', '01-01', '05-01'];        // jours fériés fermés (MM-JJ)
 const OPEN_DAYS = [2, 3, 4, 5, 6];                  // mardi → samedi
 const DEFAULT_DURATION = 30;                        // minutes
+const SECRET_TAPS = 5;                              // tapes sur le titre pour ouvrir le panneau surprise
+const SEEN_KEY = 'planning-surprise-vue';
 
 /* ---------- Helpers ---------- */
 const $ = sel => document.querySelector(sel);
@@ -28,10 +30,14 @@ const newId = () => 'r' + Date.now().toString(36) + Math.random().toString(36).s
 const now = new Date();
 const today = dateKey(now.getFullYear(), now.getMonth(), now.getDate());
 let state = window.SEED_DATA || { v: 0, ca: {}, rdv: [] };
+const publishedSurprise = state.surprise || null;   // le RDV mystère vient toujours de data.js
 try {
   const local = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
   if (local && local.v > state.v) state = local;
 } catch (e) {}
+state.surprise = publishedSurprise;
+const seenSurprise = () => { try { return localStorage.getItem(SEEN_KEY); } catch (e) { return null; } };
+const markSurpriseSeen = () => { try { if (state.surprise) localStorage.setItem(SEEN_KEY, state.surprise.id); } catch (e) {} };
 const view = { mode: 'month', y: now.getFullYear(), m: now.getMonth() };
 let statusText = '';
 
@@ -45,6 +51,7 @@ function monthDays(y, m) {
   }
   state.rdv.forEach(r => r.date.startsWith(prefix) && days.add(r.date));
   Object.keys(state.ca).forEach(k => k.startsWith(prefix) && days.add(k));
+  if (state.surprise && state.surprise.date.startsWith(prefix)) days.add(state.surprise.date);
   return [...days].sort();
 }
 const rdvOf = k => state.rdv.filter(r => r.date === k).sort((a, b) => (a.debut || '').localeCompare(b.debut || ''));
@@ -56,14 +63,23 @@ function frequentPrices() {
 }
 
 /* ---------- Render ---------- */
+function surpriseRow(s) {
+  return `<li><button class="rdv mystery" data-surprise="1">
+    <span class="time">${esc(s.debut)}${s.fin ? '<i>–' + esc(s.fin) + '</i>' : ''}</span>
+    <span class="name">${esc(s.titre) || 'RDV mystère'}</span>
+    <span class="price">${esc(s.prix) || '✨'}</span></button></li>`;
+}
 function rdvRow(r) {
+  if (r.isSurprise) return surpriseRow(r);
   return `<li><button class="rdv" data-id="${esc(r.id)}">
     <span class="time">${esc(r.debut)}${r.fin ? '<i>–' + esc(r.fin) + '</i>' : ''}</span>
     <span class="name">${esc(r.client) || '—'}</span>
     <span class="price">${money(r.prix)}</span></button></li>`;
 }
 function dayCard(k) {
-  const d = parseKey(k), list = rdvOf(k), total = dayTotal(k);
+  const d = parseKey(k), total = dayTotal(k), s = state.surprise;
+  const list = rdvOf(k).concat(s && s.date === k ? [{ ...s, isSurprise: true }] : [])
+    .sort((a, b) => (a.debut || '').localeCompare(b.debut || ''));
   return `<article class="day${k === today ? ' is-today' : ''}${k < today ? ' is-past' : ''}">
     <header class="day-head">
       <div class="day-date"><b>${d.getDate()}</b><span>${WEEKDAYS[d.getDay()]}</span></div>
@@ -156,8 +172,14 @@ function renderYear() {
     </section>` : ''}`;
 }
 
+function surpriseBanner() {
+  const s = state.surprise;
+  if (!s || seenSurprise() === s.id) return '';
+  return `<button class="banner" data-surprise="1"><span>✨ Un rendez-vous mystère s'est glissé dans ton planning</span><b>Voir</b></button>`;
+}
+
 function render() {
-  $('#root').innerHTML = `<main class="wrap">${view.mode === 'year' ? renderYear() : renderMonth()}</main>
+  $('#root').innerHTML = `<main class="wrap">${surpriseBanner()}${view.mode === 'year' ? renderYear() : renderMonth()}</main>
   ${view.mode === 'month' ? '<button class="fab" id="fab">+ Rendez-vous</button>' : ''}
   <div id="overlay" hidden></div>`;
 }
@@ -223,6 +245,72 @@ function openDayTotal(k) {
   });
 }
 
+/* ---------- Surprise ---------- */
+function sparkles(n = 26) {
+  let out = '';
+  for (let i = 0; i < n; i++) {
+    const left = Math.random() * 100, delay = Math.random() * 1.2, dur = 2.2 + Math.random() * 1.6, size = 10 + Math.random() * 14;
+    out += `<span class="spark" style="left:${left.toFixed(1)}%;animation-delay:${delay.toFixed(2)}s;animation-duration:${dur.toFixed(2)}s;font-size:${size.toFixed(0)}px">${i % 3 ? '✦' : '✂'}</span>`;
+  }
+  return `<div class="sparks" aria-hidden="true">${out}</div>`;
+}
+
+function openSurprise() {
+  const s = state.surprise;
+  if (!s) return;
+  const d = parseKey(s.date);
+  view.mode = 'month'; view.y = d.getFullYear(); view.m = d.getMonth();
+  markSurpriseSeen(); render();
+  const form = openSheet(`
+    <p class="eyebrow">Rendez-vous mystère</p>
+    <h2>${esc(s.titre) || 'Surprise'}</h2>
+    <p class="when">${WEEKDAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}${s.debut ? ' · ' + esc(s.debut) + (s.fin ? '–' + esc(s.fin) : '') : ''}${s.prix ? ' · ' + esc(s.prix) : ''}</p>
+    ${s.message ? `<blockquote class="note">${esc(s.message)}</blockquote>` : ''}
+    <div class="actions"><button type="button" class="btn primary" data-close>Trop mignon 💖</button></div>`, () => closeSheet());
+  form.classList.add('surprise');
+  $('#overlay').insertAdjacentHTML('afterbegin', sparkles());
+}
+
+function openSurpriseEditor() {
+  const s = state.surprise || { date: today, debut: '18:00', fin: '18:30', titre: 'Dimitri', prix: '1 café ☕', message: '' };
+  const form = openSheet(`
+    <p class="eyebrow">Panneau secret 🤫</p>
+    <h2>${state.surprise ? 'Modifier la surprise' : 'Glisser un RDV mystère'}</h2>
+    <label>Nom affiché<input name="titre" value="${esc(s.titre)}" autocomplete="off"></label>
+    <label>Date<input type="date" name="date" value="${esc(s.date)}" required></label>
+    <div class="grid2">
+      <label>Début<input type="time" name="debut" value="${esc(s.debut)}"></label>
+      <label>Fin<input type="time" name="fin" value="${esc(s.fin)}"></label>
+    </div>
+    <label>« Prix »<input name="prix" value="${esc(s.prix)}" autocomplete="off"></label>
+    <label>Ton message<textarea name="message" rows="4" autofocus>${esc(s.message)}</textarea></label>
+    <p class="hint">Sur cette version, la surprise reste sur cet appareil. Pour l'envoyer, mets-la dans <code>surprise</code> de data.js.</p>
+    <div class="actions">
+      ${state.surprise ? '<button type="button" class="btn ghost danger" id="del">Retirer</button>' : ''}
+      <button type="button" class="btn ghost" data-close>Annuler</button>
+      <button class="btn primary">Envoyer ✨</button>
+    </div>`, f => {
+    const d = Object.fromEntries(new FormData(f));
+    if (!d.date) { f.elements.date.focus(); return; }
+    state.surprise = { id: newId(), date: d.date, debut: d.debut, fin: d.fin, titre: d.titre.trim(), prix: d.prix.trim(), message: d.message.trim() };
+    markSurpriseSeen();            // toi, tu ne vois pas la bannière
+    closeSheet(); save();
+  });
+  const del = form.querySelector('#del');
+  if (del) del.addEventListener('click', () => {
+    if (del.dataset.armed) { state.surprise = null; closeSheet(); save(); }
+    else { del.dataset.armed = '1'; del.textContent = 'Confirmer ?'; }
+  });
+}
+
+let taps = 0, tapTimer = null;
+function countSecretTap() {
+  taps++;
+  clearTimeout(tapTimer);
+  tapTimer = setTimeout(() => { taps = 0; }, 1500);
+  if (taps >= SECRET_TAPS) { taps = 0; openSurpriseEditor(); }
+}
+
 /* ---------- Save ---------- */
 function setStatus(t) { statusText = t; const el = $('.status'); if (el) el.textContent = t; }
 function save() {
@@ -238,9 +326,11 @@ function save() {
 /* ---------- Events ---------- */
 const blank = date => ({ date, client: '', debut: '', fin: '', prix: null });
 document.addEventListener('click', e => {
+  if (e.target.closest('.month h1')) { countSecretTap(); return; }
   const b = e.target.closest('button');
   if (!b || b.closest('#overlay')) return;
-  if (b.dataset.mode) { view.mode = b.dataset.mode; render(); }
+  if (b.dataset.surprise) openSurprise();
+  else if (b.dataset.mode) { view.mode = b.dataset.mode; render(); }
   else if (b.dataset.month) { view.mode = 'month'; view.m = +b.dataset.month; render(); scrollTo(0, 0); }
   else if (b.id === 'prev') { if (view.mode === 'year') view.y--; else if (--view.m < 0) { view.m = 11; view.y--; } render(); }
   else if (b.id === 'next') { if (view.mode === 'year') view.y++; else if (++view.m > 11) { view.m = 0; view.y++; } render(); }

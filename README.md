@@ -8,6 +8,11 @@ Petite web app de planning pour un salon de coiffure : rendez-vous par jour, C.A
 - **C.A du jour saisi à la main** (touche le total d'un jour) ou calculé à partir des RDV.
 - **Vue Année** : C.A total, meilleur mois, meilleur jour, panier moyen, graphique par mois, clients fidèles.
 
+## 🤫 RDV mystère
+Tape 5 fois sur le nom du mois pour ouvrir le panneau secret : un faux RDV avec un petit message.
+Il brille dans le planning, une bannière l'annonce, et il ne compte pas dans le C.A.
+Sur ce site statique, la surprise se règle dans `data.js` (champ `surprise`).
+
 ## Fichiers
 | Fichier | Rôle |
 | --- | --- |
